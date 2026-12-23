@@ -51,6 +51,7 @@ public class ReportModel
     public DateTime? CollectedAtUtc { get; set; }
     public DateTime ReportDateUtc { get; set; }
     public string SampleNos { get; set; } = "";
+    public long OutstandingBalance { get; set; }
 
     // Verification
     public ReportStatus Status { get; set; }
@@ -67,6 +68,9 @@ public class ReportModel
     public ReportTemplateType Template { get; set; }
     public double FontSize { get; set; } = 11;
     public double MarginMm { get; set; } = 12;
+    public bool UsePreprintedPad { get; set; }
+    public double PadTopMarginMm { get; set; } = 40;
+    public double PadBottomMarginMm { get; set; } = 20;
     public string PageSize { get; set; } = "A4";
     public bool ShowReference { get; set; } = true;
     public bool ShowFatherName { get; set; } = true;
@@ -114,6 +118,7 @@ public sealed class ReportService
         m.Phone = o.Patient.Phone ?? ""; m.DoctorName = o.Doctor?.Name ?? "Self / Not specified";
         m.OrderedAtUtc = o.OrderedAt; m.CollectedAtUtc = o.Samples.Where(s => s.CollectedAt != null).Select(s => s.CollectedAt).Min();
         m.SampleNos = string.Join(", ", o.Samples.Where(s => s.Status != SampleStatus.Rejected).Select(s => s.Barcode));
+        m.OutstandingBalance = o.Balance;
         var rep = o.Report;
         m.Status = rep?.Status ?? ReportStatus.Pending;
         m.IsVerified = _settings.FullWorkflow
@@ -122,7 +127,9 @@ public sealed class ReportService
             : rep != null && (rep.Status == ReportStatus.Verified || rep.Status == ReportStatus.Printed);
         m.IsDirectlyFinalized = rep?.DirectlyFinalized ?? false;
         m.IsAmended = rep?.IsAmended ?? false; m.AmendmentReason = rep?.AmendmentReason;
-        m.VerifierName = rep?.VerifierName ?? ""; m.VerifierDesignation = rep?.VerifierDesignation ?? ""; m.SignatureText = rep?.SignatureText ?? "";
+        m.VerifierName = _settings.Get(SettingKeys.ReportAuthorisedName, rep?.VerifierName ?? "");
+        m.VerifierDesignation = _settings.Get(SettingKeys.ReportDesignation, rep?.VerifierDesignation ?? "");
+        m.SignatureText = _settings.Get(SettingKeys.ReportSignature, rep?.SignatureText ?? "");
         m.VerifiedAtUtc = rep?.VerifiedAt; m.ReportDateUtc = rep?.VerifiedAt ?? DateTime.UtcNow;
 
         foreach (var t in o.Tests.Where(t => t.Status != OrderTestStatus.Cancelled).OrderBy(t => t.LabTest.Category.DisplayOrder).ThenBy(t => t.LabTest.Name))
@@ -154,10 +161,10 @@ public sealed class ReportService
         report.Status = ReportStatus.Verified;
         if (directlyFinalized) report.DirectlyFinalized = true;
         report.VerifiedByUserId = _user.UserId;
-        report.VerifierName = _user.FullName;
-        report.VerifierDesignation = _user.Designation;
+        report.VerifierName = _settings.Get(SettingKeys.ReportAuthorisedName, _user.FullName);
+        report.VerifierDesignation = _settings.Get(SettingKeys.ReportDesignation, _user.Designation ?? "");
         report.VerifierRoles = string.Join(", ", _user.Roles);
-        report.SignatureText = string.IsNullOrWhiteSpace(_user.SignatureText) ? _user.FullName : _user.SignatureText;
+        report.SignatureText = _settings.Get(SettingKeys.ReportSignature, _user.FullName);
         report.VerifiedAt = now;
         report.PrintedAt = null;
         order.Status = OrderStatus.Completed;
@@ -174,6 +181,9 @@ public sealed class ReportService
             LabEmail = s.Get(SettingKeys.LabEmail), LabLicense = s.Get(SettingKeys.LabLicense), LogoPath = s.Get(SettingKeys.LabLogoPath),
             Footer = s.Get(SettingKeys.ReportFooter), Disclaimer = s.Get(SettingKeys.ReportDisclaimer),
             FontSize = s.GetDouble(SettingKeys.ReportFontSize, 11), MarginMm = s.GetDouble(SettingKeys.ReportMarginMm, 12),
+            UsePreprintedPad = s.GetBool(SettingKeys.ReportUsePreprintedPad),
+            PadTopMarginMm = s.GetDouble(SettingKeys.ReportPadTopMarginMm, 40),
+            PadBottomMarginMm = s.GetDouble(SettingKeys.ReportPadBottomMarginMm, 20),
             PageSize = s.Get(SettingKeys.ReportPageSize, "A4"), ShowReference = s.GetBool(SettingKeys.ReportShowReference, true),
             ShowFatherName = s.GetBool(SettingKeys.ReportShowFather, true), ShowPhone = s.GetBool(SettingKeys.ReportShowPhone, true),
             ShowSignature = s.GetBool(SettingKeys.ReportShowSignature, true)

@@ -7,6 +7,11 @@
             <StackPanel Orientation="Horizontal">
                 <Button Content="Print..." Style="{StaticResource PrimaryButton}" Click="Print_Click"/>
                 <Button Content="Export XPS..." Click="Xps_Click"/>
+                <TextBlock x:Name="PaperModeLabel" Text="Paper:" VerticalAlignment="Center" Margin="12,0,6,0" Visibility="Collapsed"/>
+                <ComboBox x:Name="PaperMode" Width="170" VerticalAlignment="Center" SelectionChanged="PaperMode_SelectionChanged" Visibility="Collapsed">
+                    <ComboBoxItem Content="Plain paper"/>
+                    <ComboBoxItem Content="Preprinted pad"/>
+                </ComboBox>
                 <TextBlock Text="Tip: choose 'Microsoft Print to PDF' in the print dialog to create a PDF." Style="{StaticResource Muted}" Margin="12,0,0,0"/>
             </StackPanel>
         </Border>

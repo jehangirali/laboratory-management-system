@@ -5,7 +5,7 @@
         <StackPanel VerticalAlignment="Center">
             <TextBlock Text="LAB" FontSize="44" FontWeight="Black" Foreground="White"/>
             <TextBlock Text="Laboratory Management System" FontSize="22" Foreground="White"/>
-            <TextBlock Text="Version 0.1.0 (demo)" Foreground="#CCFBF1" Margin="0,4,0,0"/>
+            <TextBlock Text="Version 1.7.0" Foreground="#CCFBF1" Margin="0,4,0,0"/>
         </StackPanel>
         <ProgressBar Grid.Row="1" IsIndeterminate="True" Height="6" Foreground="White" Background="#1B8A80" BorderThickness="0"/>
         <TextBlock x:Name="StatusText" Grid.Row="2" Text="Starting..." Foreground="White" Margin="0,8,0,0"/>

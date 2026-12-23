@@ -1,0 +1,47 @@
+<UserControl x:Class="LaboratoryManagement.Desktop.Views.AboutView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel>
+        <TextBlock Text="About" Style="{StaticResource PageTitle}"/>
+        <Border Background="White" BorderBrush="{StaticResource BorderBrushLight}" BorderThickness="1"
+                CornerRadius="8" Padding="24" MaxWidth="680" HorizontalAlignment="Left">
+            <StackPanel>
+                <TextBlock Text="Laboratory Management System" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,20"/>
+                <TextBlock Text="Developed by" Style="{StaticResource Muted}"/>
+                <TextBlock Text="{Binding DeveloperName}" FontSize="16" Margin="0,2,0,14"/>
+                <TextBlock Text="Company" Style="{StaticResource Muted}"/>
+                <TextBlock Text="{Binding CompanyName}" FontSize="16" Margin="0,2,0,14"/>
+                <TextBlock Text="Phone" Style="{StaticResource Muted}"/>
+                <TextBlock Text="{Binding PhoneNumber}" FontSize="16" Margin="0,2,0,14"/>
+                <TextBlock Text="Website" Style="{StaticResource Muted}"/>
+                <TextBlock FontSize="16" Margin="0,2,0,0">
+                    <Hyperlink NavigateUri="{Binding WebsiteUrl, Mode=OneWay}" RequestNavigate="Website_RequestNavigate">
+                        <Run Text="{Binding WebsiteUrl, Mode=OneWay}"/>
+                    </Hyperlink>
+                </TextBlock>
+                <Border Margin="0,24,0,0" Padding="16" Background="#F3F6F8" CornerRadius="6"
+                        Visibility="{Binding IsActivated, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="This client is activated." FontWeight="SemiBold" Foreground="DarkGreen"/>
+                </Border>
+                <StackPanel Margin="0,24,0,0">
+                    <StackPanel Visibility="{Binding IsActivated, Converter={StaticResource InvBoolToVis}}">
+                        <TextBlock Text="Activate this client" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                        <TextBlock Text="Enter the client details used to register this installation." Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                    </StackPanel>
+                    <TextBlock Text="Client / laboratory name" Style="{StaticResource FieldLabel}"/>
+                    <TextBox Text="{Binding ClientName, Mode=OneWay}" IsReadOnly="True"/>
+                    <TextBlock Text="Email" Style="{StaticResource FieldLabel}"/>
+                    <TextBox Text="{Binding Email, Mode=OneWay}" IsReadOnly="True"/>
+                    <TextBlock Text="Address" Style="{StaticResource FieldLabel}"/>
+                    <TextBox Text="{Binding Address, Mode=OneWay}" IsReadOnly="True"/>
+                    <TextBlock Text="Phone" Style="{StaticResource FieldLabel}"/>
+                    <TextBox Text="{Binding ClientPhone, Mode=OneWay}" IsReadOnly="True"/>
+                    <Button Content="Activate" Style="{StaticResource PrimaryButton}" Command="{Binding ActivateCommand}"
+                            HorizontalAlignment="Left" Margin="0,12,0,0"/>
+                    <TextBlock Text="{Binding ActivationMessage}" TextWrapping="Wrap" Margin="0,8,0,0"
+                               Foreground="Firebrick"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

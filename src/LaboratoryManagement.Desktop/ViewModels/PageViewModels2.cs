@@ -360,19 +360,37 @@ public sealed class SettingsViewModel : ViewModelBase
     public SettingRow? Selected { get; set; }
     private bool _fullWorkflowEnabled;
     public bool FullWorkflowEnabled { get => _fullWorkflowEnabled; set => Set(ref _fullWorkflowEnabled, value); }
+    private bool _usePreprintedPad;
+    public bool UsePreprintedPad { get => _usePreprintedPad; set => Set(ref _usePreprintedPad, value); }
     public override async Task LoadAsync()
     {
         var all = await _svc.GetAllAsync();
         Settings.Clear();
         var workflow = all.FirstOrDefault(s => s.Key == SettingKeys.FullWorkflowEnabled);
         FullWorkflowEnabled = workflow != null && bool.TryParse(workflow.Value, out var enabled) && enabled;
-        foreach (var s in all.Where(s => s.Group != "System" && s.Key != SettingKeys.FullWorkflowEnabled))
-            Settings.Add(new SettingRow { Key = s.Key, Group = s.Group, Description = s.Description, Value = s.Value });
+        var preprintedPad = all.FirstOrDefault(s => s.Key == SettingKeys.ReportUsePreprintedPad);
+        UsePreprintedPad = preprintedPad != null && bool.TryParse(preprintedPad.Value, out var usePad) && usePad;
+        foreach (var s in all.Where(s =>
+                     s.Group != "System" &&
+                     s.Key != SettingKeys.FullWorkflowEnabled &&
+                     s.Key != SettingKeys.ReportUsePreprintedPad))
+            Settings.Add(new SettingRow
+            {
+                Key = s.Key,
+                Group = s.Group,
+                Description = s.Description,
+                Value = s.Value
+            });
     }
     public ICommand SaveCommand => new AsyncRelayCommand(async () =>
     {
-        await _svc.SaveAsync(Settings.Select(s => new AppSetting { Key = s.Key, Value = s.Value })
-            .Append(new AppSetting { Key = SettingKeys.FullWorkflowEnabled, Value = FullWorkflowEnabled ? "true" : "false" }));
+        await _svc.SaveAsync(Settings.Select(s => new AppSetting
+            {
+                Key = s.Key,
+                Value = s.Value
+            })
+            .Append(new AppSetting { Key = SettingKeys.FullWorkflowEnabled, Value = FullWorkflowEnabled ? "true" : "false" })
+            .Append(new AppSetting { Key = SettingKeys.ReportUsePreprintedPad, Value = UsePreprintedPad ? "true" : "false" }));
         Ui.Info("Settings saved. Workflow changes apply after you sign out and sign in again.");
     });
     public ICommand BrowseLogoCommand => new RelayCommand(() =>

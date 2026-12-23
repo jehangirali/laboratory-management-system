@@ -73,10 +73,10 @@ public sealed class DatabaseInitializer : IDatabaseInitializer
             progress?.Report("Seeding reference data...");
             await _seeder.SeedAsync(ct);
 
-            progress?.Report("Checking administrator account...");
-            var adminExists = await db.UserRoles.AnyAsync(ur => ur.Role.Name == SystemRoles.Administrator && ur.User.IsActive, ct);
+            progress?.Report("Checking initial user account...");
+            var initialUserExists = await db.Users.AnyAsync(ct);
             progress?.Report("Ready.");
-            return new(true, adminExists, null, null);
+            return new(true, initialUserExists, null, null);
         }
         catch (Exception ex)
         {
@@ -274,7 +274,10 @@ public static class InfrastructureRegistration
     public static IServiceCollection AddLaboratoryInfrastructure(this IServiceCollection s, IConfiguration config)
     {
         var cs = config.GetConnectionString("LabDb") ?? throw new InvalidOperationException("Connection string 'LabDb' is missing.");
-        var database = SqliteDatabaseRuntime.Create(cs);
+        var passphrase = config["Database:Passphrase"];
+        if (string.IsNullOrWhiteSpace(passphrase))
+            throw new InvalidOperationException("Database passphrase 'Database:Passphrase' is missing.");
+        var database = SqliteDatabaseRuntime.Create(cs, passphrase);
         var interceptor = new SqliteConnectionInterceptor(database.ConnectionInitializer);
         s.AddSingleton(database);
         s.AddSingleton(interceptor);

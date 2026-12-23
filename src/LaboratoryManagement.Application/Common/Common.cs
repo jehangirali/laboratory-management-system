@@ -88,6 +88,7 @@ public static class Retry
 
 public static class SettingKeys
 {
+    public const string LabIsActive = "Lab.IsActive";
     public const string LabName = "Lab.Name";
     public const string LabAddress = "Lab.Address";
     public const string LabPhone = "Lab.Phone";
@@ -109,6 +110,9 @@ public static class SettingKeys
     public const string ReportTemplate = "Report.Template";
     public const string ReportFontSize = "Report.FontSize";
     public const string ReportMarginMm = "Report.MarginMm";
+    public const string ReportUsePreprintedPad = "Report.UsePreprintedPad";
+    public const string ReportPadTopMarginMm = "Report.PadTopMarginMm";
+    public const string ReportPadBottomMarginMm = "Report.PadBottomMarginMm";
     public const string ReportPageSize = "Report.PageSize";
     public const string ReportShowReference = "Report.ShowReferenceRange";
     public const string ReportShowFather = "Report.ShowFatherName";
@@ -116,6 +120,9 @@ public static class SettingKeys
     public const string ReportFooter = "Report.FooterText";
     public const string ReportDisclaimer = "Report.Disclaimer";
     public const string ReportShowSignature = "Report.ShowSignature";
+    public const string ReportDesignation = "Report.Designation";
+    public const string ReportAuthorisedName = "Report.AuthorisedName";
+    public const string ReportSignature = "Report.Signature";
     public const string LabelWidthMm = "Label.WidthMm";
     public const string LabelHeightMm = "Label.HeightMm";
     public const string BackupFolder = "Backup.Folder";

@@ -29,6 +29,37 @@ public sealed class DocumentFactory
 
     private static string Local(DateTime? utc, string fmt = "dd-MMM-yyyy HH:mm") => utc == null ? "-" : TimeHelper.ToLocal(utc.Value).ToString(fmt, CultureInfo.InvariantCulture);
 
+    private static BitmapImage? LoadBitmap(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.StreamSource = stream;
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+        catch (NotSupportedException)
+        {
+            return null;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     private FrameworkElement LabHeader(string lab, string addr, string phone, string email, string license, string logo, double fs, string? rightTitle, string? rightNote, Brush? rightBrush = null)
     {
         var grid = new Grid();
@@ -37,20 +68,20 @@ public sealed class DocumentFactory
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         if (!string.IsNullOrWhiteSpace(logo) && File.Exists(logo))
         {
-            try
+            var bmp = LoadBitmap(logo);
+            if (bmp != null)
             {
-                var bmp = new BitmapImage();
-                bmp.BeginInit(); bmp.CacheOption = BitmapCacheOption.OnLoad; bmp.UriSource = new Uri(logo); bmp.EndInit(); bmp.Freeze();
                 grid.Children.Add(new Image { Source = bmp, Height = 52, Margin = new Thickness(0, 0, 10, 0), Stretch = Stretch.Uniform });
             }
-            catch { /* ignore unreadable logo */ }
         }
         var left = new StackPanel();
-        left.Children.Add(Tb(lab, fs * 1.7, FontWeights.Bold, new SolidColorBrush(Color.FromRgb(0x0F, 0x76, 0x6E))));
+        if (!string.IsNullOrWhiteSpace(lab))
+            left.Children.Add(Tb(lab, fs * 1.7, FontWeights.Bold, new SolidColorBrush(Color.FromRgb(0x0F, 0x76, 0x6E))));
         if (!string.IsNullOrWhiteSpace(addr)) left.Children.Add(Tb(addr, fs * 0.85));
-        left.Children.Add(Tb(string.Join("   ", new[] { phone, email }.Where(s => !string.IsNullOrWhiteSpace(s))), fs * 0.85));
+        var contact = string.Join("   ", new[] { phone, email }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        if (!string.IsNullOrWhiteSpace(contact)) left.Children.Add(Tb(contact, fs * 0.85));
         if (!string.IsNullOrWhiteSpace(license)) left.Children.Add(Tb(license, fs * 0.8, null, Brushes.DimGray));
-        Grid.SetColumn(left, 1); grid.Children.Add(left);
+        if (left.Children.Count > 0) { Grid.SetColumn(left, 1); grid.Children.Add(left); }
         if (rightTitle != null)
         {
             var right = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right };
@@ -68,7 +99,10 @@ public sealed class DocumentFactory
     {
         var fs = Pt(m.FontSize);
         var pageSize = PageSizes.For(m.PageSize);
-        var margin = new Thickness(PageSizes.MmToDip(m.MarginMm));
+        var sideMargin = PageSizes.MmToDip(m.MarginMm);
+        var topMargin = PageSizes.MmToDip(m.UsePreprintedPad ? m.PadTopMarginMm : m.MarginMm);
+        var bottomMargin = PageSizes.MmToDip(m.UsePreprintedPad ? m.PadBottomMarginMm : m.MarginMm);
+        var margin = new Thickness(sideMargin, topMargin, sideMargin, bottomMargin);
         var compact = m.Template == ReportTemplateType.Hematology;
         var title = m.Template switch { ReportTemplateType.Hematology => "HEMATOLOGY REPORT", ReportTemplateType.Profile => "PROFILE / PANEL REPORT", _ => "LABORATORY REPORT" };
         var unverified = !m.IsVerified;
@@ -78,7 +112,10 @@ public sealed class DocumentFactory
         {
             var panel = new StackPanel();
             string? rt = unverified ? "PRELIMINARY - NOT VERIFIED" : amendNote;
-            panel.Children.Add(LabHeader(m.LabName, m.LabAddress, m.LabPhone, m.LabEmail, m.LabLicense, m.LogoPath, fs, rt,
+            panel.Children.Add(LabHeader(m.UsePreprintedPad ? "" : m.LabName,
+                m.UsePreprintedPad ? "" : m.LabAddress, m.UsePreprintedPad ? "" : m.LabPhone,
+                m.UsePreprintedPad ? "" : m.LabEmail, m.UsePreprintedPad ? "" : m.LabLicense,
+                m.UsePreprintedPad ? "" : m.LogoPath, fs, rt,
                 unverified ? "Not valid for clinical use" : (m.IsAmended ? "Corrected report" : null),
                 (unverified || m.IsAmended) ? Brushes.Firebrick : null));
             panel.Children.Add(Rule());
@@ -119,8 +156,8 @@ public sealed class DocumentFactory
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var left = new StackPanel();
-            if (!string.IsNullOrWhiteSpace(m.Disclaimer)) left.Children.Add(Tb(m.Disclaimer, fs * 0.75, null, Brushes.DimGray));
-            if (!string.IsNullOrWhiteSpace(m.Footer)) left.Children.Add(Tb(m.Footer, fs * 0.75, null, Brushes.DimGray));
+            if (!m.UsePreprintedPad && !string.IsNullOrWhiteSpace(m.Disclaimer)) left.Children.Add(Tb(m.Disclaimer, fs * 0.75, null, Brushes.DimGray));
+            if (!m.UsePreprintedPad && !string.IsNullOrWhiteSpace(m.Footer)) left.Children.Add(Tb(m.Footer, fs * 0.75, null, Brushes.DimGray));
             g.Children.Add(left);
             var pg = Tb($"Page {page} of {total}", fs * 0.8, null, Brushes.DimGray, TextAlignment.Right);
             pg.Margin = new Thickness(12, 0, 0, 0); Grid.SetColumn(pg, 1); g.Children.Add(pg);
@@ -176,7 +213,32 @@ public sealed class DocumentFactory
         if (m.IsVerified && m.ShowSignature)
         {
             var sig = new Paragraph { Margin = new Thickness(0, 18, 0, 0), KeepTogether = true, TextAlignment = TextAlignment.Right };
-            sig.Inlines.Add(new Run(string.IsNullOrWhiteSpace(m.SignatureText) ? m.VerifierName : m.SignatureText) { FontStyle = FontStyles.Italic, FontSize = fs * 1.2, FontFamily = new FontFamily("Segoe Script, Segoe UI") });
+            if (!string.IsNullOrWhiteSpace(m.SignatureText) && File.Exists(m.SignatureText))
+            {
+                var bmp = LoadBitmap(m.SignatureText);
+                if (bmp != null)
+                {
+                    sig.Inlines.Add(new InlineUIContainer(new Image
+                    {
+                        Source = bmp,
+                        Height = 52,
+                        Stretch = Stretch.Uniform
+                    }));
+                }
+                else
+                {
+                    sig.Inlines.Add(new Run(m.SignatureText) { FontStyle = FontStyles.Italic, FontSize = fs * 1.2, FontFamily = new FontFamily("Segoe Script, Segoe UI") });
+                }
+            }
+            else
+            {
+                sig.Inlines.Add(new Run(string.IsNullOrWhiteSpace(m.SignatureText) ? m.VerifierName : m.SignatureText)
+                {
+                    FontStyle = FontStyles.Italic,
+                    FontSize = fs * 1.2,
+                    FontFamily = new FontFamily("Segoe Script, Segoe UI")
+                });
+            }
             sig.Inlines.Add(new LineBreak());
             sig.Inlines.Add(new Run(m.VerifierName) { FontWeight = FontWeights.SemiBold });
             if (!string.IsNullOrWhiteSpace(m.VerifierDesignation)) { sig.Inlines.Add(new LineBreak()); sig.Inlines.Add(new Run(m.VerifierDesignation) { FontSize = fs * 0.9 }); }

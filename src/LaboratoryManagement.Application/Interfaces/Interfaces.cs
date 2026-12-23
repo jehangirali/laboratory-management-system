@@ -79,7 +79,7 @@ public interface IBackupService
     Task RunScheduledIfDueAsync(CancellationToken ct = default);
 }
 
-public record InitResult(bool Success, bool AdminExists, string? Error, string? Diagnostics);
+public record InitResult(bool Success, bool InitialUserExists, string? Error, string? Diagnostics);
 
 public interface IDatabaseInitializer
 {

@@ -1,0 +1,57 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+    <Package Name="Laboratory Management System"
+             Manufacturer="Techbyte Systems"
+             Version="1.7.0"
+             UpgradeCode="{C394B102-1C76-49F2-94F3-195703D9A2EA}"
+             Scope="perMachine">
+        <MajorUpgrade DowngradeErrorMessage="A newer version of Laboratory Management System is already installed." />
+        <MediaTemplate EmbedCab="yes" />
+
+        <Feature Id="MainFeature" Title="Laboratory Management System" Level="1">
+            <ComponentGroupRef Id="ApplicationFiles" />
+            <ComponentGroupRef Id="StartMenuShortcut" />
+        </Feature>
+    </Package>
+
+    <Fragment>
+        <StandardDirectory Id="ProgramFiles64Folder">
+            <Directory Id="INSTALLFOLDER" Name="Laboratory Management System" />
+        </StandardDirectory>
+    </Fragment>
+
+    <Fragment>
+        <ComponentGroup Id="ApplicationFiles" Directory="INSTALLFOLDER">
+            <Files Include="$(var.PublishDir)\**" />
+        </ComponentGroup>
+    </Fragment>
+
+    <Fragment>
+        <StandardDirectory Id="CommonAppDataFolder">
+            <Directory Id="CommonMicrosoftDir" Name="Microsoft">
+                <Directory Id="CommonWindowsDir" Name="Windows">
+                    <Directory Id="CommonStartMenuDir" Name="Start Menu">
+                        <Directory Id="CommonProgramsDir" Name="Programs">
+                            <Directory Id="ApplicationProgramsFolder" Name="Laboratory Management System" />
+                        </Directory>
+                    </Directory>
+                </Directory>
+            </Directory>
+        </StandardDirectory>
+        <ComponentGroup Id="StartMenuShortcut" Directory="ApplicationProgramsFolder">
+            <Component Id="StartMenuShortcutComponent" Guid="{552D68F5-D1B8-4CF1-9B72-55EA5C5D24DC}">
+                <Shortcut Id="ApplicationStartMenuShortcut"
+                          Name="Laboratory Management System"
+                          Description="Laboratory Management System"
+                          Target="[INSTALLFOLDER]LaboratoryManagement.exe"
+                          WorkingDirectory="INSTALLFOLDER" />
+                <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
+                <RegistryValue                                 Root="HKLM"
+                               Key="Software\Techbyte Systems\Laboratory Management System"
+                               Name="Installed"
+                               Type="integer"
+                               Value="1"
+                               KeyPath="yes" />
+            </Component>
+        </ComponentGroup>
+    </Fragment>
+</Wix>

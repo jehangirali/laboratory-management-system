@@ -24,7 +24,7 @@ public interface IDialogService
     void PreviewReport(int orderId);
     void PreviewReceipt(int paymentId);
     void PreviewLabels(IEnumerable<int> sampleIds);
-    void ShowDocument(Func<FixedDocument> builder, string title, Action? onPrinted = null);
+    void ShowDocument(Func<FixedDocument> builder, string title, Action? onPrinted = null, ReportModel? reportModel = null);
     void ShowReportModel(ReportModel model, string title);
 }
 
@@ -111,6 +111,9 @@ public sealed class DialogService : IDialogService
         {
             var reports = _sp.GetRequiredService<ReportService>();
             var model = await reports.BuildAsync(orderId);
+            if (model.OutstandingBalance > 0 &&
+                !Common.Ui.Confirm($"There is {model.OutstandingBalance:N0} still pending for this order. Do you still want to print?", "Payment pending"))
+                return;
             ShowReportModel(model, $"Report {model.OrderNo}");
         }
         catch (Exception ex) { Common.Ui.HandleException(ex); }
@@ -128,7 +131,7 @@ public sealed class DialogService : IDialogService
         var docs = _sp.GetRequiredService<DocumentFactory>();
         var reports = _sp.GetRequiredService<ReportService>();
         var canMark = model.IsVerified && model.OrderId != 0;
-        ShowDocument(() => docs.BuildReport(model), title, canMark ? () => _ = reports.MarkPrintedAsync(model.OrderId) : null);
+        ShowDocument(() => docs.BuildReport(model), title, canMark ? () => _ = reports.MarkPrintedAsync(model.OrderId) : null, model);
     }
 
     public void PreviewReceipt(int paymentId) => _ = PreviewReceiptAsync(paymentId);
@@ -156,9 +159,9 @@ public sealed class DialogService : IDialogService
         catch (Exception ex) { Common.Ui.HandleException(ex); }
     }
 
-    public void ShowDocument(Func<FixedDocument> builder, string title, Action? onPrinted = null)
+    public void ShowDocument(Func<FixedDocument> builder, string title, Action? onPrinted = null, ReportModel? reportModel = null)
     {
-        var w = new DocumentPreviewWindow(builder, title, onPrinted) { Owner = Owner };
+        var w = new DocumentPreviewWindow(builder, title, onPrinted, reportModel) { Owner = Owner };
         w.ShowDialog();
     }
 }

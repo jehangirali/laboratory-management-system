@@ -145,10 +145,10 @@ public sealed class AuthService
                        SettingsService settings)
     { _factory = factory; _current = current; _hasher = hasher; _settings = settings; }
 
-    public async Task<bool> AdminExistsAsync()
+    public async Task<bool> InitialUserExistsAsync()
     {
         await using var db = _factory.Create();
-        return await db.UserRoles.AnyAsync(ur => ur.Role.Name == SystemRoles.Administrator && ur.User.IsActive);
+        return await db.Users.AnyAsync();
     }
 
     public static string? ValidatePassword(string? password)
@@ -158,27 +158,74 @@ public sealed class AuthService
         return null;
     }
 
-    public async Task CreateFirstAdministratorAsync(string username, string fullName, string password)
+    public async Task CreateFirstUserAsync(
+        string username,
+        string fullName,
+        string password,
+        string roleName,
+        string laboratoryName,
+        string address,
+        string email,
+        string phone)
     {
-        if (await AdminExistsAsync()) throw new BusinessRuleException("An administrator already exists.");
-        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(fullName))
-            throw new BusinessRuleException("Username and full name are required.");
+        if (await InitialUserExistsAsync()) throw new BusinessRuleException("An initial user already exists.");
+        if (string.IsNullOrWhiteSpace(username) ||
+            string.IsNullOrWhiteSpace(fullName) ||
+            string.IsNullOrWhiteSpace(roleName) ||
+            string.IsNullOrWhiteSpace(laboratoryName) ||
+            string.IsNullOrWhiteSpace(address) ||
+            string.IsNullOrWhiteSpace(email) ||
+            string.IsNullOrWhiteSpace(phone))
+            throw new BusinessRuleException("Username, full name, role, laboratory name, address, email and phone are required.");
+        roleName = roleName.Trim();
+        if (roleName.Length > 100) throw new BusinessRuleException("Role name cannot exceed 100 characters.");
         var pwError = ValidatePassword(password);
         if (pwError != null) throw new BusinessRuleException(pwError);
 
         await using var db = _factory.Create();
-        var role = await db.Roles.FirstAsync(r => r.Name == SystemRoles.Administrator);
+        var roles = await db.Roles.Include(r => r.RolePermissions).ToListAsync();
+        var role = roles.FirstOrDefault(r => string.Equals(r.Name, roleName, StringComparison.OrdinalIgnoreCase));
+        if (role == null)
+        {
+            var labOwner = roles.FirstOrDefault(r => r.Name == SystemRoles.LabOwner)
+                ?? throw new InvalidOperationException("The LabOwner role has not been seeded.");
+            role = new Role
+            {
+                Name = roleName,
+                Description = "Created during first-time setup",
+                RolePermissions = labOwner.RolePermissions
+                    .Select(rp => new RolePermission { PermissionId = rp.PermissionId }).ToList()
+            };
+            db.Roles.Add(role);
+        }
         var user = new User
         {
             Username = username.Trim(),
             FullName = fullName.Trim(),
             PasswordHash = _hasher.Hash(password),
-            Designation = "System Administrator",
+            Designation = role.Name,
             IsActive = true
         };
         user.UserRoles.Add(new UserRole { Role = role });
+        var labSettings = await db.AppSettings
+            .Where(s => s.Key == SettingKeys.LabName ||
+                        s.Key == SettingKeys.LabAddress ||
+                        s.Key == SettingKeys.LabEmail ||
+                        s.Key == SettingKeys.LabPhone ||
+                        s.Key == SettingKeys.LabIsActive ||
+                        s.Key == SettingKeys.ReportAuthorisedName ||
+                        s.Key == SettingKeys.ReportSignature)
+            .ToDictionaryAsync(s => s.Key);
+        labSettings[SettingKeys.LabName].Value = laboratoryName.Trim();
+        labSettings[SettingKeys.LabAddress].Value = address.Trim();
+        labSettings[SettingKeys.LabEmail].Value = email.Trim();
+        labSettings[SettingKeys.LabPhone].Value = phone.Trim();
+        labSettings[SettingKeys.LabIsActive].Value = "false";
+        labSettings[SettingKeys.ReportAuthorisedName].Value = fullName.Trim();
+        labSettings[SettingKeys.ReportSignature].Value = fullName.Trim();
         db.Users.Add(user);
         await db.SaveChangesAsync();
+        await _settings.RefreshAsync(refreshWorkflow: false);
     }
 
     public async Task<(bool Success, string Message)> LoginAsync(string username, string password)

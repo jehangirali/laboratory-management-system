@@ -73,14 +73,15 @@ public partial class App : System.Windows.Application
                     s.AddLaboratoryInfrastructure(ctx.Configuration);
                     s.AddSingleton<IDialogService, DialogService>();
                     s.AddSingleton<DocumentFactory>();
+                    s.AddSingleton<ClientActivationService>();
                     s.AddSingleton<NavigatorProxy>();
                     s.AddSingleton<INavigator>(sp => sp.GetRequiredService<NavigatorProxy>());
                     foreach (var t in new[]
                     {
-                        typeof(LoginViewModel), typeof(FirstAdminViewModel), typeof(MainViewModel), typeof(DashboardViewModel), typeof(PatientsViewModel),
+                        typeof(LoginViewModel), typeof(FirstUserViewModel), typeof(MainViewModel), typeof(DashboardViewModel), typeof(PatientsViewModel),
                         typeof(DoctorsViewModel), typeof(TestsViewModel), typeof(NewOrderViewModel), typeof(OrdersViewModel), typeof(SamplesViewModel),
                         typeof(ResultsViewModel), typeof(VerificationViewModel), typeof(ReportsViewModel), typeof(UsersViewModel), typeof(SettingsViewModel),
-                        typeof(BackupViewModel), typeof(PaymentDialogViewModel), typeof(ChangePasswordViewModel),
+                        typeof(BackupViewModel), typeof(AboutViewModel), typeof(PaymentDialogViewModel), typeof(ChangePasswordViewModel),
                         typeof(PatientEditorViewModel), typeof(DoctorEditorViewModel), typeof(UserEditorViewModel), typeof(TestEditorViewModel),
                         typeof(OrderDetailViewModel), typeof(PatientHistoryViewModel)
                     }) s.AddTransient(t);
@@ -108,9 +109,9 @@ public partial class App : System.Windows.Application
             Shutdown(1); return;
         }
 
-        if (!init.AdminExists)
+        if (!init.InitialUserExists)
         {
-            var wizard = new FirstAdminWindow { DataContext = AppHost.Services.GetRequiredService<FirstAdminViewModel>() };
+            var wizard = new FirstUserWindow { DataContext = AppHost.Services.GetRequiredService<FirstUserViewModel>() };
             if (wizard.ShowDialog() != true) { Shutdown(); return; }
         }
         RunLoginLoop();

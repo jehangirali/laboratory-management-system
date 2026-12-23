@@ -83,6 +83,11 @@ public class MoneyTests
             {
                 await db.Database.MigrateAsync();
                 Assert.Contains("20261125180034_RemoveAuditAndReportVersions", await db.Database.GetAppliedMigrationsAsync());
+                Assert.Contains("20261220093734_AddCompany", await db.Database.GetAppliedMigrationsAsync());
+                Assert.Contains("20261220094647_RenameCompanyTableToCompany", await db.Database.GetAppliedMigrationsAsync());
+                Assert.Contains("20261220095202_AddCompanyPhone", await db.Database.GetAppliedMigrationsAsync());
+                Assert.Contains("20261220102922_RemoveCompanyUseAppSettings", await db.Database.GetAppliedMigrationsAsync());
+                Assert.Contains("20261220103925_UseLabIsActiveKey", await db.Database.GetAppliedMigrationsAsync());
 
                 var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
                 var end = start.AddDays(1);
@@ -191,6 +196,46 @@ public class MoneyTests
             SqliteConnection.ClearAllPools();
             if (Directory.Exists(directory)) Directory.Delete(directory, true);
         }
+    }
+
+    [Fact]
+    public async Task Fixed_passphrase_migrates_existing_dpapi_key_database()
+    {
+        SQLitePCL.Batteries_V2.Init();
+        var directory = Path.Combine(Path.GetTempPath(), "LaboratoryManagementTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "lab.db");
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
+
+        try
+        {
+            var oldRuntime = SqliteDatabaseRuntime.Create(connectionString);
+            await using (var oldConnection = new SqliteConnection(oldRuntime.ConnectionString))
+            {
+                await oldConnection.OpenAsync();
+                await oldRuntime.ConnectionInitializer.InitializeAsync(oldConnection);
+                await ExecuteAsync(oldConnection, "CREATE TABLE MigrationTest (Value TEXT NOT NULL);");
+                await ExecuteAsync(oldConnection, "INSERT INTO MigrationTest VALUES ('migrated');");
+            }
+
+            var fixedRuntime = SqliteDatabaseRuntime.Create(connectionString, "Pakistan@1947");
+            await using var fixedConnection = new SqliteConnection(fixedRuntime.ConnectionString);
+            await fixedConnection.OpenAsync();
+            await fixedRuntime.ConnectionInitializer.InitializeAsync(fixedConnection);
+            Assert.Equal("migrated", await ScalarAsync(fixedConnection, "SELECT Value FROM MigrationTest;"));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
+        }
+    }
+
+    private static async Task ExecuteAsync(SqliteConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync();
     }
 
     private static async Task<object?> ScalarAsync(SqliteConnection connection, string sql)
@@ -323,11 +368,11 @@ public class SeedingTests
     }
 
     [Fact]
-    public async Task Seeded_prices_are_zero_and_ranges_are_flagged_as_examples()
+    public async Task Seeded_prices_are_populated_and_ranges_are_flagged_as_examples()
     {
         var env = new TestEnv(); await env.Seeder.SeedAsync();
         await using var db = env.Factory.CreateDbContext();
-        Assert.All(await db.LabTests.ToListAsync(), t => Assert.Equal(0, t.Price));
+        Assert.All(await db.LabTests.ToListAsync(), t => Assert.True(t.Price > 0));
         Assert.All(await db.ReferenceRanges.ToListAsync(), r => Assert.True(r.IsExample));
     }
 
@@ -349,9 +394,95 @@ public class SeedingTests
         await using var db = env.Factory.CreateDbContext();
         var admin = await db.Roles.Include(r => r.RolePermissions).FirstAsync(r => r.Name == SystemRoles.Administrator);
         Assert.Equal(Permissions.All.Count, admin.RolePermissions.Count);
-        var recep = await db.Roles.Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission).FirstAsync(r => r.Name == SystemRoles.Receptionist);
-        Assert.DoesNotContain(recep.RolePermissions, rp => rp.Permission.Code == Permissions.ResultsVerify);
+        var labOwner = await db.Roles.Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission).FirstAsync(r => r.Name == SystemRoles.LabOwner);
+        Assert.DoesNotContain(labOwner.RolePermissions, rp => rp.Permission.Code == Permissions.ResultsVerify);
+        Assert.Contains(labOwner.RolePermissions, rp => rp.Permission.Code == Permissions.SettingsManage);
+        Assert.Contains(labOwner.RolePermissions, rp => rp.Permission.Code == Permissions.ResultsEnter);
+        Assert.DoesNotContain(await db.Roles.Select(r => r.Name).ToListAsync(), name => name == "Receptionist");
+        Assert.Equal("false", await db.AppSettings.Where(s => s.Key == SettingKeys.LabIsActive).Select(s => s.Value).SingleAsync());
         Assert.Equal("false", await db.AppSettings.Where(s => s.Key == SettingKeys.FullWorkflowEnabled).Select(s => s.Value).SingleAsync());
+    }
+
+    [Fact]
+    public async Task Legacy_receptionist_role_is_renamed_and_receives_settings_permission()
+    {
+        var env = await TestEnv.CreateSeededAsync();
+        await using var db = env.Factory.CreateDbContext();
+        var role = await db.Roles.Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
+            .FirstAsync(r => r.Name == SystemRoles.LabOwner);
+        role.Name = "Receptionist";
+        var settingsPermission = role.RolePermissions.Single(rp => rp.Permission.Code == Permissions.SettingsManage);
+        db.RolePermissions.Remove(settingsPermission);
+        await db.SaveChangesAsync();
+
+        await using var freshDb = env.Factory.CreateDbContext();
+        await new LaboratoryManagement.Infrastructure.Seed.RoleSeeder().SeedAsync(freshDb, default);
+        await freshDb.SaveChangesAsync();
+
+        var renamed = await freshDb.Roles.Include(r => r.RolePermissions)
+            .SingleAsync(r => r.Name == SystemRoles.LabOwner);
+        Assert.Contains(renamed.RolePermissions, rp => rp.PermissionId == settingsPermission.PermissionId);
+    }
+
+    [Fact]
+    public async Task First_user_can_enter_a_role_name_and_new_roles_receive_labowner_permissions()
+    {
+        var env = await TestEnv.CreateSeededAsync();
+        var auth = new AuthService(env.Factory, env.User, new PasswordHasher(), env.Settings);
+
+        await auth.CreateFirstUserAsync(
+            "owner",
+            "Lab Owner",
+            "Lab-pass-2026",
+            "Operations Lead",
+            "Test Laboratory",
+            "123 Test Street",
+            "lab@example.com",
+            "+92 300 1234567");
+
+        await using var db = env.Factory.CreateDbContext();
+        var user = await db.Users.Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
+            .SingleAsync(u => u.Username == "owner");
+        Assert.Equal("Operations Lead", user.UserRoles.Single().Role.Name);
+        Assert.Equal("Test Laboratory", await db.AppSettings
+            .Where(s => s.Key == SettingKeys.LabName).Select(s => s.Value).SingleAsync());
+        Assert.Equal("123 Test Street", await db.AppSettings
+            .Where(s => s.Key == SettingKeys.LabAddress).Select(s => s.Value).SingleAsync());
+        Assert.Equal("lab@example.com", await db.AppSettings
+            .Where(s => s.Key == SettingKeys.LabEmail).Select(s => s.Value).SingleAsync());
+        Assert.Equal("+92 300 1234567", await db.AppSettings
+            .Where(s => s.Key == SettingKeys.LabPhone).Select(s => s.Value).SingleAsync());
+        var activation = await db.AppSettings
+            .SingleAsync(s => s.Key == SettingKeys.LabIsActive);
+        Assert.Equal("false", activation.Value);
+        Assert.Equal("Lab Owner", await db.AppSettings
+            .Where(s => s.Key == SettingKeys.ReportAuthorisedName).Select(s => s.Value).SingleAsync());
+        Assert.Equal("Lab Owner", await db.AppSettings
+            .Where(s => s.Key == SettingKeys.ReportSignature).Select(s => s.Value).SingleAsync());
+        await env.Settings.SaveAsync(new[]
+        {
+            new AppSetting
+            {
+                Key = SettingKeys.LabIsActive,
+                Value = "true"
+            }
+        });
+        await using var updatedDb = env.Factory.CreateDbContext();
+        Assert.Equal("true", (await updatedDb.AppSettings
+            .SingleAsync(s => s.Key == SettingKeys.LabIsActive)).Value);
+        var role = await db.Roles.Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
+            .SingleAsync(r => r.Name == "Operations Lead");
+        Assert.Contains(role.RolePermissions, rp => rp.Permission.Code == Permissions.SettingsManage);
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            auth.CreateFirstUserAsync(
+                "another",
+                "Another User",
+                "Lab-pass-2026",
+                "LabOwner",
+                "Another Laboratory",
+                "456 Other Street",
+                "other@example.com",
+                "+92 300 7654321"));
     }
 }
 
@@ -436,6 +567,34 @@ public class WorkflowTests
         Assert.Equal(o.Samples.Count, o.Samples.Select(s => s.Barcode).Distinct().Count());
         Assert.All(o.Samples, s => Assert.Equal(SampleStatus.PendingCollection, s.Status));
         Assert.Single(o.Payments);
+    }
+
+    [Fact]
+    public async Task Report_model_uses_preprinted_pad_setting_and_margins()
+    {
+        var (env, orders, patientId, _) = await SetupAsync();
+        var order = await orders.CreateAsync(new CreateOrderRequest
+        {
+            PatientId = patientId, TestIds = new() { await TestId(env, "HB") }
+        });
+        await env.Settings.SaveAsync(new[]
+        {
+            new AppSetting { Key = SettingKeys.ReportUsePreprintedPad, Value = "true" },
+            new AppSetting { Key = SettingKeys.ReportPadTopMarginMm, Value = "48" },
+            new AppSetting { Key = SettingKeys.ReportPadBottomMarginMm, Value = "27" },
+            new AppSetting { Key = SettingKeys.ReportDesignation, Value = "Consultant Pathologist" },
+            new AppSetting { Key = SettingKeys.ReportAuthorisedName, Value = "Dr. Example" },
+            new AppSetting { Key = SettingKeys.ReportSignature, Value = "Dr. Example" }
+        });
+
+        var model = await new ReportService(env.Factory, env.User, env.Settings).BuildAsync(order.OrderId);
+
+        Assert.True(model.UsePreprintedPad);
+        Assert.Equal(48, model.PadTopMarginMm);
+        Assert.Equal(27, model.PadBottomMarginMm);
+        Assert.Equal("Consultant Pathologist", model.VerifierDesignation);
+        Assert.Equal("Dr. Example", model.VerifierName);
+        Assert.Equal("Dr. Example", model.SignatureText);
     }
 
     [Fact]

@@ -6,6 +6,7 @@ using System.Windows.Documents;
 using System.Windows.Xps;
 using System.Windows.Xps.Packaging;
 using LaboratoryManagement.Desktop.Common;
+using LaboratoryManagement.Application.Services;
 using Microsoft.Win32;
 
 namespace LaboratoryManagement.Desktop.Views;
@@ -15,14 +16,30 @@ public partial class DocumentPreviewWindow : Window
     private readonly Func<FixedDocument> _builder;
     private readonly string _title;
     private readonly Action? _onPrinted;
+    private readonly ReportModel? _reportModel;
+    private bool _initializing = true;
 
-    public DocumentPreviewWindow(Func<FixedDocument> builder, string title, Action? onPrinted = null)
+    public DocumentPreviewWindow(Func<FixedDocument> builder, string title, Action? onPrinted = null, ReportModel? reportModel = null)
     {
         InitializeComponent();
         SetResourceReference(StyleProperty, typeof(Window));
-        _builder = builder; _title = title; _onPrinted = onPrinted;
+        _builder = builder; _title = title; _onPrinted = onPrinted; _reportModel = reportModel;
         Title = title;
+        if (reportModel != null)
+        {
+            PaperModeLabel.Visibility = Visibility.Visible;
+            PaperMode.Visibility = Visibility.Visible;
+            PaperMode.SelectedIndex = reportModel.UsePreprintedPad ? 1 : 0;
+        }
         Viewer.Document = builder();
+        _initializing = false;
+    }
+
+    private void PaperMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing || _reportModel == null || PaperMode.SelectedIndex < 0) return;
+        _reportModel.UsePreprintedPad = PaperMode.SelectedIndex == 1;
+        Viewer.Document = _builder();
     }
 
     private void Print_Click(object sender, RoutedEventArgs e)

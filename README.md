@@ -10,6 +10,21 @@ WPF / .NET 10 / EF Core 10 (Code First) / encrypted SQLite (SQLCipher), MVVM.
 - Windows 10/11, Visual Studio 2022+ or `dotnet` CLI with **.NET 10 SDK**
 - `dotnet tool install --global dotnet-ef`
 
+## Build a client installer
+From the repository root, run:
+
+```powershell
+.\installer\BuildInstaller.cmd
+```
+
+This publishes a self-contained Windows x64 build and creates
+`artifacts\installer\LaboratoryManagement-Setup-x64.msi`. The client does not need the .NET runtime installed.
+The MSI installs the application under Program Files and adds a system-wide Start Menu shortcut; installation
+requires administrator approval. It does not remove the client
+database or DPAPI key from `%ProgramData%\LaboratoryManagement` when uninstalled, preserving data for upgrades or
+reinstallation. The installer is currently unsigned; sign it with your organization's code-signing certificate before
+distributing broadly.
+
 ## First run
 ```powershell
 dotnet restore
@@ -43,8 +58,17 @@ lab receipt, and separate result verification. Existing
 databases receive the setting with a `false` default without overwriting an administrator's value. Workflow changes
 take effect after signing out and back in.
 
-On the first launch a wizard creates the first Administrator (no default/hardcoded account). Then **Settings → Load demo data** adds sample
+Choose plain paper or a preprinted laboratory pad for each report in its print preview. Report settings choose the
+default paper mode and configure the pad's top and bottom page margins in millimetres. Pad mode omits the lab header
+and configured footer text.
+
+On the first launch a wizard creates the first user account with the role name entered there (default: `LabOwner`). New role names receive the LabOwner permissions; the LabOwner role can manage Settings. Then **Settings → Load demo data** adds sample
 patients, doctors and orders (set test prices first, or enable "allow zero-price tests").
+
+Before using the application, activate the installation from **About** by submitting the client name, email, city,
+and phone to `https://localhost:56504/api/v1/clients`. A server response of HTTP 200 or 409 activates this local
+installation. Until then, application navigation is disabled except for About. The activation API must be running
+locally with a trusted HTTPS certificate; the MSI does not install the API.
 
 ## Modules
 Dashboard · New order (panels, discount, payment) · Orders (receipt, refund, cancel) · Patients (duplicate detection, history) · Doctors ·

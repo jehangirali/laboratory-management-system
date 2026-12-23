@@ -77,11 +77,11 @@ public sealed class RoleSeeder : ISeeder
     private static readonly Dictionary<string, string[]> Defaults = new()
     {
         [SystemRoles.Administrator] = Domain.Permissions.All.Select(p => p.Code).ToArray(),
-        [SystemRoles.Receptionist] = new[]
+        [SystemRoles.LabOwner] = new[]
         {
             Domain.Permissions.DashboardView, Domain.Permissions.PatientsView, Domain.Permissions.PatientsManage, Domain.Permissions.DoctorsView, Domain.Permissions.DoctorsManage,
             Domain.Permissions.TestsView, Domain.Permissions.OrdersView, Domain.Permissions.OrdersCreate, Domain.Permissions.PaymentsReceive, Domain.Permissions.SamplesManage,
-            Domain.Permissions.ReportsPrint
+            Domain.Permissions.ResultsEnter, Domain.Permissions.ReportsPrint, Domain.Permissions.SettingsManage
         },
         [SystemRoles.LabTechnician] = new[]
         {
@@ -102,6 +102,31 @@ public sealed class RoleSeeder : ISeeder
 
     public async Task SeedAsync(AppDbContext db, CancellationToken ct)
     {
+        var oldLabOwnerRole = await db.Roles.Include(r => r.RolePermissions).Include(r => r.UserRoles)
+            .FirstOrDefaultAsync(r => r.Name == "Receptionist", ct);
+        if (oldLabOwnerRole != null)
+        {
+            var labOwnerRole = await db.Roles.Include(r => r.RolePermissions).Include(r => r.UserRoles)
+                .FirstOrDefaultAsync(r => r.Name == SystemRoles.LabOwner, ct);
+            if (labOwnerRole == null)
+            {
+                oldLabOwnerRole.Name = SystemRoles.LabOwner;
+            }
+            else
+            {
+                foreach (var rolePermission in oldLabOwnerRole.RolePermissions)
+                    if (labOwnerRole.RolePermissions.All(rp => rp.PermissionId != rolePermission.PermissionId))
+                        labOwnerRole.RolePermissions.Add(new RolePermission { PermissionId = rolePermission.PermissionId });
+                foreach (var userRole in oldLabOwnerRole.UserRoles)
+                    if (labOwnerRole.UserRoles.All(ur => ur.UserId != userRole.UserId))
+                        labOwnerRole.UserRoles.Add(new UserRole { UserId = userRole.UserId, RoleId = labOwnerRole.Id });
+                db.RolePermissions.RemoveRange(oldLabOwnerRole.RolePermissions);
+                db.UserRoles.RemoveRange(oldLabOwnerRole.UserRoles);
+                db.Roles.Remove(oldLabOwnerRole);
+            }
+            await db.SaveChangesAsync(ct);
+        }
+
         var perms = await db.Permissions.ToDictionaryAsync(p => p.Code, p => p.Id, StringComparer.OrdinalIgnoreCase, ct);
         foreach (var (roleName, codes) in Defaults)
         {
@@ -120,6 +145,19 @@ public sealed class RoleSeeder : ISeeder
                 foreach (var code in codes)
                     if (perms.TryGetValue(code, out var pid) && role.RolePermissions.All(rp => rp.PermissionId != pid))
                         role.RolePermissions.Add(new RolePermission { PermissionId = pid });
+            }
+            if (roleName == SystemRoles.LabOwner)
+            {
+                foreach (var permissionCode in new[]
+                         {
+                             Domain.Permissions.SettingsManage,
+                             Domain.Permissions.ResultsEnter
+                         })
+                {
+                    if (perms.TryGetValue(permissionCode, out var permissionId) &&
+                        role.RolePermissions.All(rp => rp.PermissionId != permissionId))
+                        role.RolePermissions.Add(new RolePermission { PermissionId = permissionId });
+                }
             }
         }
     }
@@ -200,8 +238,13 @@ public sealed class ApplicationSettingsSeeder : ISeeder
     public async Task SeedAsync(AppDbContext db, CancellationToken ct)
     {
         var backupDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "LaboratoryManagement", "Backups");
+        var firstUserFullName = await db.Users
+            .OrderBy(u => u.Id)
+            .Select(u => u.FullName)
+            .FirstOrDefaultAsync(ct) ?? "";
         var defaults = new (string Key, string Value, string Group, string Desc)[]
         {
+            (SettingKeys.LabIsActive, "false", "Laboratory", "Whether this laboratory installation has been activated"),
             (SettingKeys.LabName, "Sample Diagnostic Laboratory", "Laboratory", "Laboratory name shown on reports"),
             (SettingKeys.LabAddress, "Street Address, City, Pakistan", "Laboratory", "Address printed in report header"),
             (SettingKeys.LabPhone, "+92-000-0000000", "Laboratory", "Phone"),
@@ -223,6 +266,9 @@ public sealed class ApplicationSettingsSeeder : ISeeder
             (SettingKeys.ReportTemplate, "Auto", "Report", "Auto, General, Hematology or Profile"),
             (SettingKeys.ReportFontSize, "11", "Report", "Base font size (points)"),
             (SettingKeys.ReportMarginMm, "12", "Report", "Page margin in millimetres"),
+            (SettingKeys.ReportUsePreprintedPad, "false", "Report", "Print reports on preprinted laboratory paper"),
+            (SettingKeys.ReportPadTopMarginMm, "40", "Report", "Preprinted pad top margin in millimetres"),
+            (SettingKeys.ReportPadBottomMarginMm, "20", "Report", "Preprinted pad bottom margin in millimetres"),
             (SettingKeys.ReportPageSize, "A4", "Report", "A4 or Letter"),
             (SettingKeys.ReportShowReference, "true", "Report", "Show reference range column"),
             (SettingKeys.ReportShowFather, "true", "Report", "Show father/husband name"),
@@ -230,6 +276,9 @@ public sealed class ApplicationSettingsSeeder : ISeeder
             (SettingKeys.ReportShowSignature, "true", "Report", "Show verifier signature block"),
             (SettingKeys.ReportFooter, "This is a computer-generated report.", "Report", "Footer text"),
             (SettingKeys.ReportDisclaimer, "Results relate only to the sample tested. Clinical correlation is advised. Reference ranges are laboratory-configured.", "Report", "Disclaimer"),
+            (SettingKeys.ReportDesignation, "Pathologist", "Report", "Designation shown on reports"),
+            (SettingKeys.ReportAuthorisedName, firstUserFullName, "Report", "Authorised name shown on reports"),
+            (SettingKeys.ReportSignature, firstUserFullName, "Report", "Signature text or image path shown on reports"),
             (SettingKeys.LabelWidthMm, "50", "Barcode", "Sample label width (mm)"),
             (SettingKeys.LabelHeightMm, "30", "Barcode", "Sample label height (mm)"),
             (SettingKeys.BackupFolder, backupDir, "Backup", "Backup destination folder"),
@@ -241,7 +290,14 @@ public sealed class ApplicationSettingsSeeder : ISeeder
         };
         var existing = (await db.AppSettings.Select(s => s.Key).ToListAsync(ct)).ToHashSet();
         foreach (var (k, v, g, d) in defaults)
-            if (!existing.Contains(k)) db.AppSettings.Add(new AppSetting { Key = k, Value = v, Group = g, Description = d });
+            if (!existing.Contains(k))
+                db.AppSettings.Add(new AppSetting
+                {
+                    Key = k,
+                    Value = v,
+                    Group = g,
+                    Description = d
+                });
 
         var methods = new (string Code, string Name)[] { ("CASH", "Cash"), ("BANK", "Bank Transfer"), ("CARD", "Card"), ("EASYPAISA", "Easypaisa"), ("JAZZCASH", "JazzCash") };
         var mc = (await db.PaymentMethods.Select(m => m.Code).ToListAsync(ct)).ToHashSet();

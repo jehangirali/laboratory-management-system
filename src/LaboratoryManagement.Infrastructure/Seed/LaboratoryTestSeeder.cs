@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace LaboratoryManagement.Infrastructure.Seed;
 
-/// <summary>Starter catalog. Prices are seeded as 0 (not set). Reference ranges and units are EXAMPLES ONLY and are
+/// <summary>Starter catalog with representative local rates. Reference ranges and units are EXAMPLES ONLY and are
 /// flagged IsExample; every laboratory must validate them against its analyzer, method and population.</summary>
 public sealed class LaboratoryTestSeeder : ISeeder
 {
@@ -128,6 +128,34 @@ public sealed class LaboratoryTestSeeder : ISeeder
         One("APTT", "APTT", "COAG", "PLASMA", "CITRATE", "sec", "25-35", dp: 1, tat: 4),
     };
 
+    private static readonly IReadOnlyDictionary<string, long> Prices = new Dictionary<string, long>
+    {
+        ["CBC"] = 500, ["HB"] = 300, ["ESR"] = 300, ["PLT"] = 300, ["TLC"] = 300,
+        ["DLC"] = 400, ["RBC"] = 300, ["PCV"] = 300, ["RETIC"] = 500, ["PBF"] = 500,
+        ["BG"] = 300,
+        ["FBS"] = 300, ["RBS"] = 300, ["HBA1C"] = 1200, ["UREA"] = 300,
+        ["CREAT"] = 300, ["UA"] = 300, ["ALT"] = 300, ["AST"] = 300,
+        ["ALP"] = 300, ["TBIL"] = 300, ["DBIL"] = 300, ["TP"] = 300,
+        ["ALB"] = 300, ["CA"] = 300, ["PHOS"] = 300, ["MG"] = 300,
+        ["CHOL"] = 300, ["TG"] = 300, ["HDL"] = 300, ["LDL"] = 300,
+        ["VLDL"] = 300,
+        ["T3"] = 1000, ["T4"] = 1000, ["TSH"] = 1000, ["FT3"] = 1200,
+        ["FT4"] = 1200,
+        ["NA"] = 300, ["K"] = 300, ["CL"] = 300, ["HCO3"] = 300,
+        ["CUE"] = 400, ["URE"] = 300, ["UCS"] = 1200, ["UPRO"] = 300,
+        ["USUG"] = 300,
+        ["SRE"] = 400, ["OB"] = 500, ["SCS"] = 1200,
+        ["HBSAG"] = 800, ["HCV"] = 800, ["HIV"] = 800, ["DNS1"] = 1200,
+        ["DENGM"] = 1200, ["TYPH"] = 800, ["CRP"] = 800, ["ASO"] = 800,
+        ["RF"] = 800,
+        ["TROPI"] = 1800, ["TROPT"] = 1800, ["CKMB"] = 1200, ["CPK"] = 800,
+        ["LH"] = 1200, ["FSH"] = 1200, ["PRL"] = 1200, ["TESTO"] = 1200,
+        ["E2"] = 1200, ["BHCG"] = 1200, ["VITD"] = 2500, ["B12"] = 1800,
+        ["PT"] = 500, ["INR"] = 500, ["APTT"] = 700,
+        ["LFT"] = 1800, ["RFT"] = 1500, ["LIPID"] = 1200, ["THYP"] = 2500,
+        ["ELYTE"] = 1000, ["COAGP"] = 1200
+    };
+
     private static readonly (string Code, string Name, string[] Components)[] Panels =
     {
         ("LFT", "Liver Function Tests (LFT)", new[] { "TBIL", "DBIL", "ALT", "AST", "ALP", "TP", "ALB" }),
@@ -148,11 +176,20 @@ public sealed class LaboratoryTestSeeder : ISeeder
 
         foreach (var t in Tests)
         {
-            if (existing.ContainsKey(t.Code)) continue; // never overwrite administrator-edited tests
+            if (existing.TryGetValue(t.Code, out var existingId))
+            {
+                if (Prices.TryGetValue(t.Code, out var price))
+                {
+                    var existingTest = await db.LabTests.SingleAsync(x => x.Id == existingId, ct);
+                    if (existingTest.Price == 0) existingTest.Price = price;
+                }
+                continue;
+            }
             var test = new LabTest
             {
                 Code = t.Code, Name = t.Name, CategoryId = cats[t.Cat], SpecimenTypeId = specs[t.Spec],
-                ContainerId = t.Cont == null ? null : conts[t.Cont], Method = t.Method, TurnaroundHours = t.Tat, Price = 0, IsActive = true
+                ContainerId = t.Cont == null ? null : conts[t.Cont], Method = t.Method, TurnaroundHours = t.Tat,
+                Price = Prices[t.Code], IsActive = true
             };
             var order = 0;
             foreach (var p in t.Params)
@@ -172,13 +209,23 @@ public sealed class LaboratoryTestSeeder : ISeeder
         existing = await db.LabTests.ToDictionaryAsync(t => t.Code, t => t.Id, ct);
         foreach (var (code, name, comps) in Panels)
         {
-            if (existing.ContainsKey(code)) continue;
-            var panel = new LabTest { Code = code, Name = name, CategoryId = cats["PROF"], IsPanel = true, Price = 0, TurnaroundHours = 24 };
+            if (existing.TryGetValue(code, out var existingId))
+            {
+                var existingPanel = await db.LabTests.SingleAsync(x => x.Id == existingId, ct);
+                if (existingPanel.Price == 0) existingPanel.Price = Prices[code];
+                continue;
+            }
+            var panel = new LabTest
+            {
+                Code = code, Name = name, CategoryId = cats["PROF"], IsPanel = true,
+                Price = Prices[code], TurnaroundHours = 24
+            };
             var i = 0;
             foreach (var c in comps)
                 if (existing.TryGetValue(c, out var cid)) panel.PanelItems.Add(new PanelItem { ComponentTestId = cid, DisplayOrder = ++i });
             db.LabTests.Add(panel);
         }
+        await db.SaveChangesAsync(ct);
     }
 
     private static IEnumerable<ReferenceRange> ParseRanges(P p)

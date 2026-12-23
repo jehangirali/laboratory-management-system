@@ -7,11 +7,11 @@ namespace LaboratoryManagement.Infrastructure.Persistence;
 
 public sealed class SqliteDatabaseRuntime
 {
-    private SqliteDatabaseRuntime(string databasePath, string connectionString, byte[] key)
+    private SqliteDatabaseRuntime(string databasePath, string connectionString, SqliteConnectionInitializer initializer)
     {
         DatabasePath = databasePath;
         ConnectionString = connectionString;
-        ConnectionInitializer = new SqliteConnectionInitializer(key);
+        ConnectionInitializer = initializer;
     }
 
     public string DatabasePath { get; }
@@ -19,6 +19,9 @@ public sealed class SqliteDatabaseRuntime
     public SqliteConnectionInitializer ConnectionInitializer { get; }
 
     public static SqliteDatabaseRuntime Create(string connectionString)
+        => Create(connectionString, null);
+
+    public static SqliteDatabaseRuntime Create(string connectionString, string? passphrase)
     {
         var builder = new SqliteConnectionStringBuilder(connectionString);
         var dataSource = Environment.ExpandEnvironmentVariables(builder.DataSource);
@@ -32,9 +35,84 @@ public sealed class SqliteDatabaseRuntime
                         ?? throw new InvalidOperationException("The laboratory database path is invalid.");
         Directory.CreateDirectory(directory);
         builder.DataSource = databasePath;
+
+        if (passphrase != null)
+        {
+            if (string.IsNullOrWhiteSpace(passphrase))
+                throw new InvalidOperationException("The laboratory database passphrase is empty.");
+
+            var keyPath = Path.Combine(directory, "db.key");
+            if (File.Exists(databasePath) && File.Exists(keyPath)
+                && !CanOpenWithPassphrase(databasePath, passphrase))
+            {
+                var legacyKey = SqliteKeyStore.LoadOrCreate(keyPath);
+                RekeyWithPassphrase(databasePath, legacyKey, passphrase);
+            }
+
+            return new SqliteDatabaseRuntime(
+                databasePath,
+                builder.ToString(),
+                new SqliteConnectionInitializer(passphrase));
+        }
+
         var key = SqliteKeyStore.LoadOrCreate(Path.Combine(directory, "db.key"));
-        return new SqliteDatabaseRuntime(databasePath, builder.ToString(), key);
+        return new SqliteDatabaseRuntime(
+            databasePath,
+            builder.ToString(),
+            new SqliteConnectionInitializer(key));
     }
+
+    private static bool CanOpenWithPassphrase(string databasePath, string passphrase)
+    {
+        try
+        {
+            using var connection = OpenConnection(databasePath);
+            Execute(connection, $"PRAGMA key = {SqliteLiteral(passphrase)};");
+            ExecuteScalar(connection, "SELECT count(*) FROM sqlite_master;");
+            return true;
+        }
+        catch (SqliteException)
+        {
+            return false;
+        }
+    }
+
+    private static void RekeyWithPassphrase(string databasePath, byte[] key, string passphrase)
+    {
+        using var connection = OpenConnection(databasePath);
+        Execute(connection, $"PRAGMA key = \"x'{Convert.ToHexString(key)}'\";");
+        ExecuteScalar(connection, "SELECT count(*) FROM sqlite_master;");
+        Execute(connection, $"PRAGMA rekey = {SqliteLiteral(passphrase)};");
+    }
+
+    private static SqliteConnection OpenConnection(string databasePath)
+    {
+        var builder = new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath,
+            Pooling = false
+        };
+        var connection = new SqliteConnection(builder.ToString());
+        connection.Open();
+        return connection;
+    }
+
+    private static void Execute(SqliteConnection connection, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+
+    private static long ExecuteScalar(SqliteConnection connection, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return Convert.ToInt64(command.ExecuteScalar());
+    }
+
+    private static string SqliteLiteral(string value)
+        => $"'{value.Replace("'", "''")}'";
 
     public static void EnsureLocalPath(string path)
     {
@@ -89,6 +167,9 @@ public sealed class SqliteConnectionInitializer
     internal SqliteConnectionInitializer(byte[] key)
         => _keyPragma = $"PRAGMA key = \"x'{Convert.ToHexString(key)}'\";";
 
+    internal SqliteConnectionInitializer(string passphrase)
+        => _keyPragma = $"PRAGMA key = {SqliteLiteral(passphrase)};";
+
     public void Initialize(SqliteConnection connection)
     {
         Execute(connection, _keyPragma);
@@ -120,6 +201,9 @@ public sealed class SqliteConnectionInitializer
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
+
+    private static string SqliteLiteral(string value)
+        => $"'{value.Replace("'", "''")}'";
 }
 
 public sealed class SqliteConnectionInterceptor : DbConnectionInterceptor
